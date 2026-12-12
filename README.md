@@ -16,14 +16,33 @@ All four exit with Nagios-style codes, so cron, systemd or a monitoring agent ca
 
 ## Examples
 
+Real output from the CI `demo` job (12 December 2026); badssl.com serves broken certificates on purpose:
+
 ```console
 $ bin/certcheck.sh github.com expired.badssl.com wrong.host.badssl.com
-STATUS    TARGET                    DAYS_LEFT  NOT_AFTER            SUBJECT              NOTE
-OK        github.com                       58  2027-02-08 23:59:59  github.com
-CRITICAL  expired.badssl.com             -4258  2015-04-12 23:59:59  *.badssl.com         expired
-CRITICAL  wrong.host.badssl.com           ...                       *.badssl.com         certificate does not cover wrong.host.badssl.com
+STATUS    TARGET                  DAYS_LEFT  NOT_AFTER            SUBJECT       ISSUER                                          NOTE
+OK        github.com                     46  2027-01-27 23:59:59  github.com    Sectigo Public Server Authentication CA DV E36
+CRITICAL  expired.badssl.com          -4262  2015-04-12 23:59:59  *.badssl.com  COMODO RSA Domain Validation Secure Server CA   expired
+CRITICAL  wrong.host.badssl.com          79  2027-03-01 20:02:52  *.badssl.com  YR2                                             certificate does not cover wrong.host.badssl.com
+$ echo $?
+2
 ```
-(Shortened; the CI `demo` job runs this against the live servers and shows the real output in its summary.)
+
+On the GitHub Actions runner itself, `hostcheck.sh` found a failed systemd unit:
+
+```console
+$ bin/hostcheck.sh -p 22
+STATUS    CHECK                   DETAIL
+OK        disk /                  40% used (/dev/root)
+OK        disk /boot              10% used (/dev/sda13)
+OK        disk /boot/efi          7% used (/dev/sda15)
+OK        memory                  94% available (15084 of 15983 MiB)
+OK        load                    2.87 0.64 0.21 on 4 CPUs (0.72 per CPU over 1 min)
+WARNING   systemd                 failed units: mnt.mount
+OK        port 22                 listening
+```
+
+The rest use the test fixtures:
 
 ```console
 $ bin/logscan.sh -s '2026-10-10 13:55' /var/log/nginx/access.log.1.gz
@@ -52,7 +71,7 @@ Top paths returning 5xx:
 ```
 
 ```console
-$ bin/hostcheck.sh -p 22,443
+$ bin/hostcheck.sh -p 22,443        # with the fake /proc from test/hostcheck.bats
 STATUS    CHECK                   DETAIL
 WARNING   disk /                  90% used (/dev/sda1)
 CRITICAL  inodes /                96% of inodes used: many small files (logs? sessions? cache?)
