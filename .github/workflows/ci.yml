@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly, so a change in a distro image shows up even without commits
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --version && shellcheck -x bin/*.sh test/helpers/common.bash
+
+  test:
+    name: bats on ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04 (mawk, GNU coreutils)
+            image: ubuntu:24.04
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bash openssl curl python3 git gzip ca-certificates procps >/dev/null
+          - name: Debian 13 (mawk)
+            image: debian:13
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bash openssl curl python3 git gzip ca-certificates >/dev/null
+          - name: Rocky Linux 9 (gawk)
+            image: rockylinux:9
+            install: dnf install -y -q --allowerasing bash openssl python3 git gzip findutils >/dev/null
+          - name: Alpine 3.22 (BusyBox awk, date, df)
+            image: alpine:3.22
+            install: apk add -q bash openssl curl python3 git
+    steps:
+      - name: Install what the tools need
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - name: Install bats-core
+        run: git clone -q --depth 1 --branch v1.14.0 https://github.com/bats-core/bats-core.git /opt/bats
+      - name: Tool versions
+        run: |
+          bash --version | head -1
+          openssl version
+          awk --version 2>/dev/null | head -1 || awk -W version 2>&1 | head -1 || echo "awk: busybox"
+          readlink -f "$(command -v awk)"
+      - name: Tests
+        run: /opt/bats/bin/bats --print-output-on-failure --timing test/
+
+  demo:
+    name: Run against real targets
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Certificates on the internet (badssl.com serves broken ones on purpose)
+        run: |
+          {
+            echo '## certcheck.sh against real servers'
+            echo '```'
+            bin/certcheck.sh github.com expired.badssl.com wrong.host.badssl.com || echo "exit status $?"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: This runner
+        run: |
+          {
+            echo '## hostcheck.sh on the GitHub runner'
+            echo '```'
+            bin/hostcheck.sh -p 22 || echo "exit status $?"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,22 @@
+# Daily certificate check. Install:
+#   sudo install -m 0755 bin/certcheck.sh /usr/local/bin/
+#   sudo cp examples/systemd/certcheck.{service,timer} /etc/systemd/system/
+#   echo 'TARGETS=example.com:443 api.example.com:443' | sudo tee /etc/default/certcheck
+#   sudo systemctl daemon-reload && sudo systemctl enable --now certcheck.timer
+# A warning or critical result exits non-zero, which marks the unit failed: it shows up in
+# `systemctl --failed` (and in hostcheck.sh), and OnFailure= can notify someone.
+[Unit]
+Description=Check TLS certificates for upcoming expiry
+Wants=network-online.target
+After=network-online.target
+# OnFailure=notify-oncall@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/certcheck
+ExecStart=/usr/local/bin/certcheck.sh -w 30 -c 7 $TARGETS
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
